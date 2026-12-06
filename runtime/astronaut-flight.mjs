@@ -1,3 +1,4 @@
+import { createGlovePerformance } from './glove-performance.mjs?v=945186ec14';
 // The host supplies its own Three revision, Meshopt decoder, native curve and render clock.
 // The two glTF film feeds and camera magazine share one independently clocked action.
 const gestureFrames = {wave:30, wonder:47, heart:49, brace:39};
@@ -18,7 +19,10 @@ addEventListener('monumental:astronaut-find',()=>{findFlight=true;arrived=false;
 // camera mark so its hero, reel and controls remain readable until the visitor scrolls away.
 export function holdFlight(mark,last) {
   if (!findFlight) return false;
-  if (mark>=last-.12) arrived=true;
+  if (!arrived&&mark>=last-.12) {
+    arrived=true;
+    window.dispatchEvent(new CustomEvent('monumental:astronaut-arrived'));
+  }
   else if (arrived&&mark<last-.42) {findFlight=false;arrived=false;}
   return arrived;
 }
@@ -108,54 +112,50 @@ export function frameFlight(T,eye,look,hero,mark,camera,dt) {
   }
 }
 
-function bindPerformance(T,asset) {
+export function bindPerformance(T,asset) {
   const mixer=new T.AnimationMixer(asset.scene);
   const reelMixer=new T.AnimationMixer(asset.scene);
   const clips=new Map(asset.animations.map(c=>[c.name,c]));
   const transport=asset.animations.find(c=>c.name.startsWith('Transport'));
   if (!transport) throw Error('The approved reel transport animation is missing.');
   reelMixer.clipAction(transport).play();
-  const states=new Map();
-  for (const id of [...Object.keys(gestureFrames),...kit]) {
+  const body=createGlovePerformance(T,asset,clips);
+  const states=kit.map(id=>{
     const clip=clips.get('ACT_'+id);
     if (!clip) throw Error('Missing astronaut action '+id);
     const action=mixer.clipAction(clip);
     action.setLoop(T.LoopOnce,1);
     action.clampWhenFinished=true;
-    states.set(id,{action,time:0,weight:0,duration:clip.duration});
-  }
+    return {id,action,time:0,duration:clip.duration};
+  });
   function cueGesture(id) {
-    if (id in gestureFrames) states.get(id).time=motionMedia.matches?(gestureFrames[id]-1)/24:0;
+    if (id!=='neutral'&&!Object.hasOwn(gestureFrames,id)) return;
+    desired.gesture=id;
+    body.cue(id);
   }
-  const toward=(a,b,step)=>a<b?Math.min(b,a+step):Math.max(b,a-step);
   function update(dt) {
-    for (const [id,s] of states) {
-      const gesture=Object.hasOwn(gestureFrames,id);
-      const active=gesture?desired.gesture===id:desired.mechanisms[id];
-      if (gesture) {
-        if (active&&!motionMedia.matches) s.time=Math.min(s.duration,s.time+dt);
-        s.weight=motionMedia.matches?Number(active):toward(s.weight,Number(active),dt/.23);
-        if (id==='wave'&&active&&!motionMedia.matches&&s.time>=s.duration) {
-          desired.gesture='neutral';
-          announce();
-        }
-      } else {
-        s.time=motionMedia.matches?(active?s.duration:0):toward(s.time,active?s.duration:0,dt);
-        s.weight=s.time>0||active?1:0;
-      }
-      if (!(s.weight||active)) {
-        if (s.action.isScheduled()) s.action.stop();
-        s.time=0;
+    const still=motionMedia.matches;
+    if(body.update(dt,still)){
+      desired.gesture='neutral';
+      announce();
+    }
+    for(const s of states) {
+      const active=desired.mechanisms[s.id];
+      const goal=active?s.duration:0;
+      s.time=still?goal:Math.max(0,Math.min(s.duration,s.time+(active?dt:-dt)));
+      if(!s.time&&!active){
+        if(s.action.isScheduled())s.action.stop();
         continue;
       }
-      if (!s.action.isScheduled()) {s.action.reset().play();s.action.paused=true;}
-      s.action.setEffectiveWeight(s.weight);
+      if(!s.action.isScheduled()){s.action.reset().play();s.action.paused=true;}
       s.action.time=s.time;
     }
     mixer.update(0);
-    if (desired.transport) reelMixer.update(dt);
+    if(desired.transport)reelMixer.update(dt);
   }
-  return {cueGesture, update};
+  performer={cueGesture,update};
+  cueGesture(desired.gesture);
+  return performer;
 }
 
 export function makeAstronaut(T,loader,environment) {
@@ -208,7 +208,7 @@ export function makeAstronaut(T,loader,environment) {
     root.scale.setScalar((.60+.14*charged+.085*fly)*sideRoom);
   }
   fit(0,0);
-  const ready=loader.loadAsync(new URL('./memory-splicer.glb',import.meta.url).href).then(asset=>{
+  const ready=loader.loadAsync(new URL('./memory-splicer.glb?v=c7d441897e',import.meta.url).href).then(asset=>{
     const model=asset.scene;
     const stableMaterial=new Set();
     const feeds=[];
@@ -238,12 +238,11 @@ export function makeAstronaut(T,loader,environment) {
     owner.add(filmRoot);
     for(const feed of feeds) {filmRoot.add(feed);feed.position.sub(filmRoot.position);}
     filmRoot.visible=false;
-    const player=bindPerformance(T,asset);
+    bindPerformance(T,asset);
     stage.add(model);
     state.model=model;
     state.ready=true;
-    performer=player;
-    player.cueGesture(desired.gesture);
+
     announce();
   }).catch(error=>{
     failed=true;
@@ -263,10 +262,7 @@ export function makeAstronaut(T,loader,environment) {
     const unveiled=!!group.parent?.parent?.visible && charged>.52;
     if (inView!==unveiled) {inView=unveiled;announce();}
     if (!group.parent?.parent?.visible||document.hidden) return;
-    // The full clip (head, shoulder, forearm and individual fingers) wins during a gesture.
-    // Remove the previous additive look before sampling the next clip and reapply in local space.
-    state.head.quaternion.multiply(lookOffset.invert());
-    lookOffset.identity();
+    // Glove performance writes the head afresh on every sample. Layer the pointer gaze afterwards.
     performer.update(dt);
     const neutral=desired.gesture==='neutral'&&!motionMedia.matches;
     yaw=T.MathUtils.damp(yaw,neutral?input.target.x*.072:0,3.1,dt);

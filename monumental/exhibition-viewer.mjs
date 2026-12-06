@@ -1,4 +1,4 @@
-import { projects } from './content.mjs';
+import { projects } from './content.mjs?v=abda41be2a';
 
 const modal = document.getElementById('work-modal');
 const header = modal.querySelector('.wm-head');

@@ -17,6 +17,8 @@ let pendingSeek = null;
 let lastScene = -1;
 let savedScroll = 0;
 let wasPlayingBeforeHidden = false;
+const route = new URL(location.href);
+const previewCue = route.searchParams.get('gesture');
 
 function setPanel(open, focus = false) {
   if (projector.open) return;
@@ -48,14 +50,22 @@ function scheduleMood() {
   const cue = ({4:'wonder',5:'wave',6:'heart'})[chapter];
   if (!cue) return;
   moodTimer = setTimeout(() => {
-    if (actor.visible && performance.now() - lastManual >= 8500 && !projector.open)
+    if (actor.visible && actor.gesture !== cue && performance.now() - lastManual >= 8500 && !projector.open)
       dispatch('astronaut-cue', {id:cue});
   }, 650);
 }
 window.addEventListener('monumental:astronaut-state',updateActor);
 window.addEventListener('phase2:chapter', event => {chapter=event.detail.index;scheduleMood();});
 window.addEventListener('phase2:ready', () => dispatch('astronaut-status'));
-if (new URL(location.href).searchParams.get('shot') === 'flight') {
+if (route.searchParams.get('shot') === 'flight') {
+  if (['wave','wonder','heart','brace'].includes(previewCue)) {
+    window.addEventListener('monumental:astronaut-arrived', () => {
+      if (lastManual !== -Infinity || projector.open) return;
+      clearTimeout(moodTimer);
+      lastManual = performance.now();
+      dispatch('astronaut-cue', {id:previewCue});
+    },{once:true});
+  }
   window.addEventListener('phase2:entered', () => {
     requestAnimationFrame(() => dispatch('astronaut-find'));
   },{once:true});
