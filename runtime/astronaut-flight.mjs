@@ -85,8 +85,25 @@ export function screeningAudioBus(context,output) {
 // Keep the existing curve, bank and landmarks, with working distance around the film magazine.
 let baseScreenX=0,baseScreenY=0;
 const panel=document.getElementById('splicer-controls');
-let guidedPass=new URLSearchParams(location.search).get('shot')==='pass';
+const entryRoute=new URLSearchParams(location.search);
+let guidedPass=entryRoute.get('shot')==='pass';
 window.addEventListener('monumental:flight-prime',()=>{guidedPass=true;},{once:true});
+// The world and the independently downloaded pressure suit compile in parallel.
+// For this entrance the loading screen is ready only once the actual GLB, its
+// shader variants and its textures have finished the native GPU warmup.
+export async function waitForEntrancePilot(ready,recording,progress) {
+  const shot=entryRoute.get('shot');
+  if (recording || motionMedia.matches || (shot && shot!=='pass') ||
+      /^[1-6]$/.test(entryRoute.get('chapter') ?? '') || entryRoute.has('s')) return;
+  progress(.92);
+  let timeout;
+  try {
+    await Promise.race([
+      ready.catch(()=>{}),
+      new Promise(resolve=>{timeout=setTimeout(resolve,45000);})
+    ]);
+  } finally {clearTimeout(timeout);}
+}
 let passRig=null;
 let passComposed=false;
 function frameGuidedPass(T,eye,look,mark,camera,scene) {

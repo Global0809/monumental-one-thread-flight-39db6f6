@@ -18,10 +18,10 @@ export function prepareAperture() {
   return createSilhouette();
 }
 
-export function runAperture({gate,ctx,origins,ink,projector,measure,onExpose,onFinish}) {
+export function runAperture({gate,ctx,origins,ink,projector,measure,onAcquired,onExpose,onFinish}) {
   let {width,height}=measure();
   let time=0, acquiredAt=null, stopped=false, exposed=false;
-  let previous=performance.now(), sampleAt=-1, frame=0, mappedCount=0;
+  let previous=performance.now(), sampleAt=-1, projectedFrom=null, frame=0, mappedCount=0;
   let centreX=.5, centreY=.48, stepSize=1.65;
   let targetX, targetY, targetPaint, targetSize;
   let originOrder, mapping, rank, lastPrint=-1;
@@ -104,7 +104,7 @@ export function runAperture({gate,ctx,origins,ink,projector,measure,onExpose,onF
       if(turned&&exposed){finish('resize');return;}
       if(turned&&mappedCount){
         for(let i=0;i<count;i++){x0[i]=wasX[i]/width;y0[i]=wasY[i]/height;}
-        acquiredAt=null;mappedCount=0;time=0;centreX=.50;centreY=.48;stage('swirl');
+        acquiredAt=projectedFrom=null;mappedCount=0;time=0;centreX=.50;centreY=.48;stage('swirl');
       }
       for(let i=0;i<count;i++){wasX[i]*=rx;wasY[i]*=ry;}
       if(mappedCount)for(let i=0;i<mappedCount;i++){targetX[i]*=rx;targetY[i]*=ry;}
@@ -121,8 +121,12 @@ export function runAperture({gate,ctx,origins,ink,projector,measure,onExpose,onF
     const awaiting=acquiredAt===null;
     // While the native camera settles, the ribbon begins to spiral from its
     // last interactive frame, including the ripple left by the visitor's tap.
-    const pull=1-Math.exp(-Math.min(time,acquiredAt??time)*2.15);
-    const lead=.92*pull;
+    const wait=Math.min(time,acquiredAt??time);
+    const pull=1-Math.exp(-wait*2.15);
+    // Continue circulating if the projected surface is still developing.
+    // Freeze only this pre-roll phase when the first real targets arrive.
+    const flow=Math.max(0,wait-.80);
+    const lead=.92*pull+.30*(flow-1+Math.exp(-flow));
     const streaks=age<formation*.86;
     ctx.clearRect(0,0,width,height);
     if(!awaiting&&age>=formation){
@@ -190,9 +194,14 @@ export function runAperture({gate,ctx,origins,ink,projector,measure,onExpose,onF
       // cadence and leave the native WebGL renderer its own animation clock.
       if(time-sampleAt>=(acquiredAt===null?.052:1/24)) {
         sampleAt=time;
-        if(sample()&&acquiredAt===null)acquiredAt=time;
+        if(sample()&&acquiredAt===null){acquiredAt=time;onAcquired?.();}
       }
-      if(acquiredAt===null&&time>3.6)return finish('unavailable');
+      // Network/decode time has no bearing on the sampling budget. Start it
+      // only when the native scene reports the actual actor and camera staged.
+      if(acquiredAt===null&&document.documentElement.classList.contains('cinematic-flight-staged')){
+        projectedFrom??=time;
+        if(time-projectedFrom>18)return finish('projection-unavailable');
+      }
       render(dt);
     } catch(error) {
       console.warn('The particle exposure ended early.',error);

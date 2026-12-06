@@ -31,7 +31,7 @@
   const direct = params.get('shot');
   const stageFromEntrance = !params.has('rec') && !params.has('s') && !/^[1-6]$/.test(params.get('chapter') || '') &&
     (!direct || direct==='pass');
-  let toolkit, projector, cinematic=false, exposure, importTimer;
+  let toolkit, projector, cinematic=false, exposure, preliminary, skipButton, skipTimer, warmup;
 
   function bezier(p, t) {
     const u = 1 - t;
@@ -218,7 +218,7 @@
   function release() { pointer.pressure=0; }
   function prepare() {
     if (!stageFromEntrance || motion.matches || !ctx || removed) return;
-    if (!toolkit) toolkit=import('./runtime/particle-aperture.mjs?v=55470064f1').then(module=>{
+    if (!toolkit) toolkit=import('./runtime/particle-aperture.mjs?v=83ba2cc44a').then(module=>{
       if (!removed) projector=module.prepareAperture();
       return module;
     }).catch(error=>{
@@ -229,7 +229,8 @@
   }
   function finishExposure(reason='complete') {
     if (!cinematic) return;
-    cinematic=false;clearTimeout(importTimer);
+    cinematic=false;clearTimeout(skipTimer);skipButton?.remove();skipButton=null;
+    if(preliminary){preliminary();preliminary=null;}
     if (exposure) {
       const active=exposure;exposure=null;active.finish(reason);
     }
@@ -238,6 +239,34 @@
     gate.style.removeProperty('--aperture-plate');
     dispose(true);
     window.dispatchEvent(new CustomEvent('monumental:aperture-end',{detail:{reason}}));
+  }
+  function clearSkip() {clearTimeout(skipTimer);skipButton?.remove();skipButton=null;}
+  function spinDuringImport(grains) {
+    let frame=0,elapsed=0,last=performance.now();
+    const px=new Float32Array(grains.length),py=new Float32Array(grains.length);
+    function draw(now) {
+      elapsed+=Math.min(.1,(now-last)*.001);last=now;
+      const pull=1-Math.exp(-elapsed*1.8);
+      const angle=.58*pull+.22*(elapsed-pull/1.8);
+      ctx.clearRect(0,0,width,height);
+      const ellipse=clamp(height/width,.57,1);
+      for(let i=0;i<grains.length;i++){
+        const g=grains[i],turn=angle*(.70+.26*g.lane+.28*Math.cos(g.u*7.7));
+        const dx=(g.x-.5)*width,dy=(g.y-.48)*height/ellipse;
+        const radius=1-.12*pull;
+        const x=width*.5+(dx*Math.cos(turn)-dy*Math.sin(turn))*radius;
+        const y=height*.48+(dy*Math.cos(turn)+dx*Math.sin(turn))*ellipse*radius;
+        px[i]=x/width;py[i]=y/height;
+        if(x<0||y<0||x>width||y>height)continue;
+        ctx.fillStyle=ink[g.shade];ctx.fillRect(x,y,g.size,g.size*.86);
+      }
+      frame=requestAnimationFrame(draw);
+    }
+    frame=requestAnimationFrame(draw);
+    return ()=>{
+      cancelAnimationFrame(frame);
+      if(elapsed>0)for(let i=0;i<grains.length;i++){grains[i].x=px[i];grains[i].y=py[i];}
+    };
   }
   function beginExposure(event) {
     const button=event.target.closest?.('[data-enter]');
@@ -260,15 +289,26 @@
     gate.dataset.aperture='swirl';
     document.documentElement.classList.add('particle-revealing');
     window.dispatchEvent(new CustomEvent('monumental:aperture-start'));
-    // Network faults, context loss and blocked animation frames must all
-    // leave the visitor in the ordinary exhibition.
-    importTimer=setTimeout(()=>finishExposure('unavailable'),8500);
+    if(!cinematic)return;
+    preliminary=spinDuringImport(grains);
+    // Slow connections can take longer than the performance itself. Offer a
+    // deliberate exit while continuing to draw until the true asset is ready.
+    skipTimer=setTimeout(()=>{
+      if(!cinematic||gate.dataset.aperture!=='swirl')return;
+      skipButton=document.createElement('button');
+      skipButton.type='button';skipButton.className='aperture-skip';
+      skipButton.textContent='Skip transition';
+      skipButton.addEventListener('click',()=>finishExposure('skipped'),{once:true});
+      document.body.append(skipButton);
+    },7000);
     ready.then(module=>{
       if (!cinematic) return;
       if (!module || !projector) return finishExposure('unavailable');
+      preliminary();preliminary=null;
       try {
         exposure=module.runAperture({
           gate,ctx,origins:grains,ink,projector,measure:()=>({width,height}),
+          onAcquired:clearSkip,
           onExpose:()=>window.dispatchEvent(new CustomEvent('monumental:aperture-expose')),
           onFinish:finishExposure
         });
@@ -281,6 +321,7 @@
   function dispose(immediate=false) {
     if (removed) return;
     removed=true; cancelAnimationFrame(raf); clearTimeout(keyboardTimer);
+    clearTimeout(warmup);
     state.disconnect(); resize.disconnect(); listeners.abort();
     projector?.dispose(); projector=null;
     if (gate.classList.contains('done')) {
@@ -315,10 +356,18 @@
   });
   listen(gate,'pointerdown',touch);
   gate.addEventListener('click',beginExposure,{capture:true,signal:listeners.signal});
+  listen(window,'monumental:flight-unavailable',()=>finishExposure('model-unavailable'));
+  listen(window,'monumental:astronaut-state',event=>{if(event.detail?.failed)finishExposure('model-unavailable');});
+  listen(window,'phase2:error',()=>finishExposure('scene-unavailable'));
+  const gl=document.getElementById('gl');
+  if(gl)listen(gl,'webglcontextlost',()=>finishExposure('context'));
+  listen(window,'wheel',()=>{if(cinematic)finishExposure('skipped');});
+  listen(window,'touchmove',()=>{if(cinematic)finishExposure('skipped');});
   listen(gate,'pointermove',e => point(e.clientX,e.clientY));
   listen(gate,'pointerleave',release); listen(gate,'pointercancel',release);
   listen(gate,'pointerup',e => { if (e.pointerType!=='mouse') release(); });
   listen(document,'keydown',event => {
+    if(cinematic&&event.key==='Escape'){finishExposure('skipped');return;}
     const arrows={ArrowLeft:[.30,.49],ArrowUp:[.59,.30],ArrowRight:[.71,.43],ArrowDown:[.49,.55]};
     const p=arrows[event.key];
     if (!p || event.metaKey || event.ctrlKey || event.altKey) return;
@@ -332,4 +381,5 @@
   });
   listen(window,'pageshow',event => { if (event.persisted) { fit(); sync(); } });
   fit(); sync();
+  if (stageFromEntrance && ctx && !motion.matches) warmup=setTimeout(prepare,240);
 })();

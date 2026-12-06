@@ -31,6 +31,12 @@ html.particle-revealing #loader::before {
 html.particle-revealing .field-foot { opacity:0; transform:translateY(9px); }
 html.particle-revealing .field-mast { opacity:0; transform:translateY(-4px); }
 html.particle-revealing :is(#ui,#footer,#splicer-controls,#cursor,.phase-skip) { visibility:hidden!important; }
+.aperture-skip {
+  position:fixed; z-index:20; bottom:max(22px,env(safe-area-inset-bottom)); right:max(25px,env(safe-area-inset-right));
+  min-height:44px; padding:0 8px; border:0; background:transparent; color:#c6bfb4;
+  font:450 12px/1.3 Geist,Arial,sans-serif; text-decoration:underline; text-underline-offset:4px; cursor:pointer;
+}
+.aperture-skip:focus-visible { outline:2px solid #ee9d87; outline-offset:2px; }
 .field-surface, #gate-field, .field-fallback { position: absolute; inset: 0; width: 100%; height: 100%; }
 .field-surface { z-index: -1; touch-action: pan-y; }
 #gate-field { display: block; }

@@ -63,7 +63,7 @@ if (cinematicEntry) {
     }
     function follow(time) {
       const hero=window.__three?.hero;
-      if (actor.failed) {stop();return;}
+      if (actor.failed) {dispatch('flight-unavailable');stop();return;}
       if (document.hidden || !hero?.figure.state.ready) {
         previousTime = undefined;
       } else {
@@ -81,7 +81,7 @@ if (cinematicEntry) {
           mark=releaseMark+(endMark-releaseMark)*travel;
         }
         window.scrollTo({top:mark/(window.__story.count-1)*(scrollTrack.offsetHeight-innerHeight),behavior:'instant'});
-        if (!staged && hero.state.fly>.99 && document.documentElement.classList.contains('flight-pass-shot')) {
+        if (!staged && hero.state.fly>.99 && hero.figure.state.model?.visible && document.documentElement.classList.contains('flight-pass-shot')) {
           if (++settleFrames >= 2) {
             staged=true;
             document.documentElement.classList.add('cinematic-flight-staged');
