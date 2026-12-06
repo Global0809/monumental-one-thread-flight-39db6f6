@@ -60,7 +60,7 @@ async function boot() {
   gl.getExtension('WEBGL_lose_context')?.loseContext();
   document.getElementById('gl')?.addEventListener('webglcontextlost', () => offerGuide('Graphics paused. The chapter guide is available.'));
   try {
-    await import('./assets/phase2.js?v=4ac8e0ee63');
+    await import('./assets/phase2.js?v=2bb45ebc19');
   } catch (error) {
     console.error('Phase 2 could not start its scene.', error);
     offerGuide('The cinematic view could not start.');

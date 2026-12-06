@@ -10,20 +10,18 @@ let failed = false;
 let inView = false;
 let screeningOpen = false;
 let galleryAudio = false;
-let findFlight=false,arrived=false;
+let findFlight=false,arrived=false,arrivalAnnounced=false,settledTime=0;
+let inspectionModel=null,inspectionCenter=null,inspectionBlend=0;
 addEventListener('monumental:screening',({detail})=>{screeningOpen=!!detail?.open;});
 addEventListener('monumental:gallery-audio',({detail})=>{galleryAudio=!!detail?.open;});
-addEventListener('monumental:astronaut-find',()=>{findFlight=true;arrived=false;});
+addEventListener('monumental:astronaut-find',()=>{findFlight=true;arrived=false;arrivalAnnounced=false;settledTime=0;});
 
 // The normal finale keeps flying around the thread. An explicit inspection holds this
 // camera mark so its hero, reel and controls remain readable until the visitor scrolls away.
 export function holdFlight(mark,last) {
   if (!findFlight) return false;
-  if (!arrived&&mark>=last-.12) {
-    arrived=true;
-    window.dispatchEvent(new CustomEvent('monumental:astronaut-arrived'));
-  }
-  else if (arrived&&mark<last-.42) {findFlight=false;arrived=false;}
+  if (!arrived&&mark>=last-.12) arrived=true;
+  else if (arrived&&mark<last-.42) {findFlight=false;arrived=false;settledTime=0;}
   return arrived;
 }
 
@@ -98,6 +96,25 @@ export function frameFlight(T,eye,look,hero,mark,camera,dt) {
     look.lerp(hero.position,departure*(.58+.27*portrait));
   }
   const facing=smooth(mark,50,53.4);
+  // An inspection moves straight through the entire spline. The chase can still
+  // be easing around its final bend after scroll reaches the mark. Frame the real
+  // suit and leave room above its waving glove before starting the greeting.
+  inspectionBlend=T.MathUtils.damp(inspectionBlend,findFlight?facing:0,6.2,dt);
+  if (inspectionModel&&inspectionBlend>.0001) {
+    inspectionCenter??=new T.Vector3();
+    inspectionModel.localToWorld(inspectionCenter.set(-.46,1.17,.05));
+    look.lerp(inspectionCenter,inspectionBlend);
+    const landscapeRoom=(1-portrait)*(1-smooth(innerWidth,840,1340));
+    const margin=.055+.12*landscapeRoom;
+    eye.sub(inspectionCenter).multiplyScalar(1+margin*inspectionBlend).add(inspectionCenter);
+    if(arrived&&!arrivalAnnounced){
+      settledTime+=Math.max(0,Math.min(dt,.10));
+      if(settledTime>=.92&&inspectionBlend>.96){
+        arrivalAnnounced=true;
+        window.dispatchEvent(new CustomEvent('monumental:astronaut-arrived'));
+      }
+    }
+  }
   const reveal=panel&&!panel.hidden?facing:0;
   const x=reveal*(portrait>.65?.045:Math.min(.195,228/innerWidth));
   const y=reveal*(portrait>.65?.19:0);
@@ -240,6 +257,7 @@ export function makeAstronaut(T,loader,environment) {
     filmRoot.visible=false;
     bindPerformance(T,asset);
     stage.add(model);
+    inspectionModel=model;
     state.model=model;
     state.ready=true;
 

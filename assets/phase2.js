@@ -1,4 +1,4 @@
-import {makeAstronaut,frameFlight,holdFlight,projectionClock,screeningAudioBus} from "../runtime/astronaut-flight.mjs?v=6e71d99b37";
+import {makeAstronaut,frameFlight,holdFlight,projectionClock,screeningAudioBus} from "../runtime/astronaut-flight.mjs?v=e23adb175c";
 /* Monumental Streams Phase 02. Rebuild from engine-work/build.mjs. Library notices are in ../runtime/licenses/. */
 import { installPhase2Lookdev } from "../runtime/lookdev.mjs";
 import { chapters as monumentalChapters, projects as monumentalProjects } from "../monumental/content.mjs?v=abda41be2a";
