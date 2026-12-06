@@ -2,7 +2,7 @@
 import './chapter-menu.js';
 const fieldGuide = new URL('./guide.html', document.baseURI);
 const route = new URL(location.href);
-if (route.searchParams.get('shot') === 'flight') fieldGuide.hash = 'splicer-reel';
+if (['flight','pass'].includes(route.searchParams.get('shot'))) fieldGuide.hash = 'splicer-reel';
 const recovery = document.getElementById('phase2-recovery');
 const underGate = [document.getElementById('ui'),document.getElementById('footer')].filter(Boolean);
 underGate.forEach(element => {element.inert = true;});
@@ -60,7 +60,7 @@ async function boot() {
   gl.getExtension('WEBGL_lose_context')?.loseContext();
   document.getElementById('gl')?.addEventListener('webglcontextlost', () => offerGuide('Graphics paused. The chapter guide is available.'));
   try {
-    await import('./assets/phase2.js?v=2bb45ebc19');
+    await import('./assets/phase2.js?v=e8a923d595');
   } catch (error) {
     console.error('Phase 2 could not start its scene.', error);
     offerGuide('The cinematic view could not start.');

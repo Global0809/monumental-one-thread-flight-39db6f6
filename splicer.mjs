@@ -20,6 +20,42 @@ let wasPlayingBeforeHidden = false;
 const route = new URL(location.href);
 const previewCue = route.searchParams.get('gesture');
 
+// A shared preview can take the visitor through the public scroll-driven shot.
+// The ordinary entrance and the existing inspection link retain their own routes.
+if (route.searchParams.get('shot') === 'pass') {
+  window.addEventListener('phase2:entered', () => {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const inputs = new AbortController();
+    let frame, previousTime, elapsed = 0;
+    const scrollTrack = id('scroll');
+    const startMark = 47.65, endMark = 48.68, duration = 9;
+    function stop() {
+      cancelAnimationFrame(frame);
+      inputs.abort();
+    }
+    function follow(time) {
+      if (document.hidden || !window.__three?.hero.figure.state.ready) {
+        previousTime = undefined;
+      } else {
+        if (previousTime !== undefined) elapsed += Math.min((time - previousTime) / 1000,.12);
+        previousTime = time;
+        const fraction = Math.min(elapsed / duration,1);
+        const ease = fraction*fraction*(3-2*fraction);
+        const mark = startMark+(endMark-startMark)*ease;
+        window.scrollTo({top:mark/(window.__story.count-1)*(scrollTrack.offsetHeight-innerHeight),behavior:'instant'});
+        if (fraction >= 1) return stop();
+      }
+      frame = requestAnimationFrame(follow);
+    }
+    for (const event of ['wheel','touchstart','pointerdown','keydown','pagehide']) {
+      window.addEventListener(event,stop,{capture:true,passive:true,signal:inputs.signal});
+    }
+    document.addEventListener('visibilitychange',()=>{previousTime=undefined;},{signal:inputs.signal});
+    window.addEventListener('phase2:error',stop,{signal:inputs.signal});
+    if (scrollTrack) frame = requestAnimationFrame(follow);
+  },{once:true});
+}
+
 function setPanel(open, focus = false) {
   if (projector.open) return;
   panel.hidden = !open;

@@ -1,4 +1,5 @@
 import { createGlovePerformance } from './glove-performance.mjs?v=945186ec14';
+import { createFlightBody } from './body-flight.mjs?v=501f122e4f';
 // The host supplies its own Three revision, Meshopt decoder, native curve and render clock.
 // The two glTF film feeds and camera magazine share one independently clocked action.
 const gestureFrames = {wave:30, wonder:47, heart:49, brace:39};
@@ -84,7 +85,40 @@ export function screeningAudioBus(context,output) {
 // Keep the existing curve, bank and landmarks, with working distance around the film magazine.
 let baseScreenX=0,baseScreenY=0;
 const panel=document.getElementById('splicer-controls');
-export function frameFlight(T,eye,look,hero,mark,camera,dt) {
+const guidedPass=new URLSearchParams(location.search).get('shot')==='pass';
+let passRig=null;
+let passComposed=false;
+function frameGuidedPass(T,eye,look,mark,camera,scene) {
+  const blend=T.MathUtils.smoothstep(mark,47.40,47.62)*(1-T.MathUtils.smoothstep(mark,48.68,48.94));
+  const active=blend>.04&&!!inspectionModel;
+  if(active!==passComposed){
+    passComposed=active;
+    document.documentElement.classList.toggle('flight-pass-shot',active);
+  }
+  if(!inspectionModel||blend<=0||!scene)return;
+  if(!passRig){
+    passRig={target:new T.Vector3(),eye:new T.Vector3(),up:new T.Vector3(),
+      bearing:new T.Vector3(),orientation:new T.Quaternion(),scale:new T.Vector3()};
+  }
+  const p=passRig,aspect=camera.aspect;
+  const fraction=T.MathUtils.smoothstep(mark,47.65,48.68);
+  inspectionModel.getWorldQuaternion(p.orientation);
+  const scale=inspectionModel.getWorldScale(p.scale).x;
+  // A gentle counter-track lets the two silhouettes separate through the reversal.
+  // Camera coordinates are authored in the real rider frame, so a steep or banked
+  // segment carries the helmet, reel and trailing boots together across the shot.
+  inspectionModel.localToWorld(p.target.set(.34,.92,.02));
+  p.bearing.set(.34+.14*fraction,.23+.075*fraction,1).normalize().applyQuaternion(p.orientation);
+  const tanHalf=Math.tan(T.MathUtils.degToRad(scene.fov)*.5)*Math.sqrt(Math.max(1,1.5/aspect));
+  const range=Math.max(1.88/tanHalf,2.84/(aspect*tanHalf))*scale;
+  p.eye.copy(p.target).addScaledVector(p.bearing,range);
+  p.up.set(0,1,0).applyQuaternion(p.orientation).lerp(scene.up,.38).normalize();
+  eye.lerp(p.eye,blend);
+  look.lerp(p.target,blend);
+  scene.focus.lerp(p.target,blend);
+  scene.up.lerp(p.up,blend).normalize();
+}
+export function frameFlight(T,eye,look,hero,mark,camera,dt,scene) {
   const smooth=T.MathUtils.smoothstep;
   const aspect=camera.aspect;
   const portrait=1-smooth(aspect,.60,1.24);
@@ -95,6 +129,7 @@ export function frameFlight(T,eye,look,hero,mark,camera,dt) {
     if(separation<minimum) eye.sub(hero.position).multiplyScalar(minimum/separation).add(hero.position);
     look.lerp(hero.position,departure*(.58+.27*portrait));
   }
+  if(guidedPass)frameGuidedPass(T,eye,look,mark,camera,scene);
   const facing=smooth(mark,50,53.4);
   // An inspection moves straight through the entire spline. The chase can still
   // be easing around its final bend after scroll reaches the mark. Frame the real
@@ -137,6 +172,7 @@ export function bindPerformance(T,asset) {
   if (!transport) throw Error('The approved reel transport animation is missing.');
   reelMixer.clipAction(transport).play();
   const body=createGlovePerformance(T,asset,clips);
+  const flightBody=createFlightBody(T,asset);
   const states=kit.map(id=>{
     const clip=clips.get('ACT_'+id);
     if (!clip) throw Error('Missing astronaut action '+id);
@@ -150,7 +186,7 @@ export function bindPerformance(T,asset) {
     desired.gesture=id;
     body.cue(id);
   }
-  function update(dt) {
+  function update(dt,flightSample) {
     const still=motionMedia.matches;
     if(body.update(dt,still)){
       desired.gesture='neutral';
@@ -169,8 +205,9 @@ export function bindPerformance(T,asset) {
     }
     mixer.update(0);
     if(desired.transport)reelMixer.update(dt);
+    flightBody.update(dt,flightSample,still,desired.gesture);
   }
-  performer={cueGesture,update};
+  performer={cueGesture,update,motion:flightBody.state};
   cueGesture(desired.gesture);
   return performer;
 }
@@ -201,6 +238,7 @@ export function makeAstronaut(T,loader,environment) {
   const transform=new T.Matrix4();
   let filmRoot=null;
   let yaw=0, tilt=0;
+  const flightSample={fly:0,distance:0,bend:0,rise:0,bank:0,steerX:0,steerY:0};
   const lookOffset=new T.Quaternion(),lookEuler=new T.Euler(0,0,0,'YXZ');
   let sideRoom=1;
   const shellFacing=new T.Quaternion(), parentFacing=new T.Quaternion();
@@ -225,7 +263,7 @@ export function makeAstronaut(T,loader,environment) {
     root.scale.setScalar((.60+.14*charged+.085*fly)*sideRoom);
   }
   fit(0,0);
-  const ready=loader.loadAsync(new URL('./memory-splicer.glb?v=c7d441897e',import.meta.url).href).then(asset=>{
+  const ready=loader.loadAsync(new URL('./memory-splicer.glb?v=a9c8a8e18f',import.meta.url).href).then(asset=>{
     const model=asset.scene;
     const stableMaterial=new Set();
     const feeds=[];
@@ -255,7 +293,7 @@ export function makeAstronaut(T,loader,environment) {
     owner.add(filmRoot);
     for(const feed of feeds) {filmRoot.add(feed);feed.position.sub(filmRoot.position);}
     filmRoot.visible=false;
-    bindPerformance(T,asset);
+    state.motion=bindPerformance(T,asset).motion;
     stage.add(model);
     inspectionModel=model;
     state.model=model;
@@ -267,7 +305,7 @@ export function makeAstronaut(T,loader,environment) {
     announce();
     console.error('[Monumental] Memory Splicer loading failed.',error);
   });
-  function update({t,dt,input,awake,fly,camera}) {
+  function update({t,dt,input,awake,fly,camera,route}) {
     if (!state.ready) return;
     const charged=T.MathUtils.smoothstep(Math.max(awake,(uniforms.uShade.value-.16)/.84*.72),0,1);
     const deployed=T.MathUtils.smoothstep(Math.max(awake,fly),.10,.95);
@@ -281,10 +319,18 @@ export function makeAstronaut(T,loader,environment) {
     if (inView!==unveiled) {inView=unveiled;announce();}
     if (!group.parent?.parent?.visible||document.hidden) return;
     // Glove performance writes the head afresh on every sample. Layer the pointer gaze afterwards.
-    performer.update(dt);
+    flightSample.fly=fly;
+    flightSample.distance=route?.L??0;
+    flightSample.bend=route?.bend??0;
+    flightSample.rise=route?.rise??0;
+    flightSample.bank=route?.bank??0;
+    flightSample.steerX=input.target.x;
+    flightSample.steerY=input.target.y;
+    performer.update(dt,flightSample);
     const neutral=desired.gesture==='neutral'&&!motionMedia.matches;
-    yaw=T.MathUtils.damp(yaw,neutral?input.target.x*.072:0,3.1,dt);
-    tilt=T.MathUtils.damp(tilt,neutral?(input.target.y*.045+Math.sin(t*.76)*.010):0,3.1,dt);
+    const unveiling=1-T.MathUtils.smoothstep(fly,0,.55);
+    yaw=T.MathUtils.damp(yaw,neutral?input.target.x*.072*unveiling:0,3.1,dt);
+    tilt=T.MathUtils.damp(tilt,neutral?(input.target.y*.045+Math.sin(t*.76)*.010)*unveiling:0,3.1,dt);
     lookOffset.setFromEuler(lookEuler.set(0,yaw,tilt,'YXZ'));
     state.head.quaternion.multiply(lookOffset);
   }

@@ -1,4 +1,11 @@
 #splicer-open, #splicer-controls, #splicer-screen {font-family:Geist,Arial,sans-serif}
+/* Give the two bends a clear silhouette. The header keeps the chapter index
+   and the astronaut controls accessible throughout the moving camera shot. */
+html.flight-pass-shot #ui :is(#chapter,#work-labels,#frame-tags,#rail,#finale,#cue) {
+  opacity:0!important;
+  visibility:hidden;
+  pointer-events:none;
+}
 #splicer-open {pointer-events:auto;display:inline-flex;align-items:center;gap:7px;color:#e7e3dc;min-height:36px;line-height:1;background:none;border:0;padding:0;cursor:pointer}
 #splicer-open:hover,#splicer-open[aria-expanded="true"] {color:#ffa588}
 .splicer-aperture {font:16px/1 Georgia,serif;color:#ff997c}

@@ -62,7 +62,7 @@ export const projects = [
     desc: 'Watch the six-chapter film, then look inside the imagined screening chamber where London and Harlem share the screen.',
     cover: film('cover-cinema.mp4', 'MO Movies · screening-room cover', { poster: asset('cover-cinema.webp') }),
     media: [
-      film('splicer-one-thread.mp4?v=8083b20c58', 'One Thread · the astronaut’s film', { sound: true, poster: asset('splicer-one-thread.webp?v=dd8c705412'), captions: asset('splicer-one-thread.vtt') }),
+      film('splicer-one-thread.mp4?v=1cd01bd4a6', 'One Thread · the astronaut’s film', { sound: true, poster: asset('splicer-one-thread.webp?v=2cf1d081b5'), captions: asset('splicer-one-thread.vtt') }),
       image('movies-chamber.webp', 'The screening chamber · project illustration', 'Project illustration of a cinema with tiered seats and a shaft of light crossing the curved screen.'),
     ],
   },
