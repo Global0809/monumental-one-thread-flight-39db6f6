@@ -6,12 +6,17 @@ if (['flight','pass'].includes(route.searchParams.get('shot'))) fieldGuide.hash 
 const recovery = document.getElementById('phase2-recovery');
 const underGate = [document.getElementById('ui'),document.getElementById('footer')].filter(Boolean);
 underGate.forEach(element => {element.inert = true;});
+let keyboardEntry = false;
+function rememberEntry(event) {
+  if (event.target.closest?.('#loader [data-enter]')) keyboardEntry = event.detail === 0;
+}
+document.addEventListener('click',rememberEntry,true);
 const gateState = new MutationObserver(() => {
-  if (document.documentElement.classList.contains('gate')) return;
+  if (document.documentElement.matches('.gate,.particle-revealing')) return;
   gateState.disconnect();
+  document.removeEventListener('click',rememberEntry,true);
   underGate.forEach(element => {element.inert = false;});
-  const gateButton = document.activeElement?.closest('[data-enter]');
-  if (gateButton?.matches(':focus-visible')) document.querySelector('.mark')?.focus({preventScroll:true});
+  if (keyboardEntry) document.querySelector('.mark')?.focus({preventScroll:true});
 });
 gateState.observe(document.documentElement,{attributes:true,attributeFilter:['class']});
 const requestedChapter = route.searchParams.get('chapter');
@@ -60,7 +65,7 @@ async function boot() {
   gl.getExtension('WEBGL_lose_context')?.loseContext();
   document.getElementById('gl')?.addEventListener('webglcontextlost', () => offerGuide('Graphics paused. The chapter guide is available.'));
   try {
-    await import('./assets/phase2.js?v=e8a923d595');
+    await import('./assets/phase2.js?v=141f255bbb');
   } catch (error) {
     console.error('Phase 2 could not start its scene.', error);
     offerGuide('The cinematic view could not start.');

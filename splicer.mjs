@@ -20,39 +20,91 @@ let wasPlayingBeforeHidden = false;
 const route = new URL(location.href);
 const previewCue = route.searchParams.get('gesture');
 
-// A shared preview can take the visitor through the public scroll-driven shot.
-// The ordinary entrance and the existing inspection link retain their own routes.
-if (route.searchParams.get('shot') === 'pass') {
+const shot = route.searchParams.get('shot');
+const requestedChapter = /^[1-6]$/.test(route.searchParams.get('chapter') ?? '');
+const cinematicEntry = (!shot || shot === 'pass') && !requestedChapter &&
+  !route.searchParams.has('rec') && !route.searchParams.has('s');
+let forming = false;
+
+// The native entrance starts the real scene and unlocks audio directly on click.
+// Place that same scene behind the particle canvas; both share its camera and clock.
+if (cinematicEntry) {
+  window.addEventListener('monumental:aperture-start', () => {
+    forming = true;
+    clearTimeout(moodTimer);
+  },{once:true});
+  // An unavailable particle target can finish synchronously, before the native
+  // click listener starts the flight. Record that result in either event order.
+  window.addEventListener('monumental:aperture-end',()=>{forming=false;},{once:true});
   window.addEventListener('phase2:entered', () => {
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const inputs = new AbortController();
-    let frame, previousTime, elapsed = 0;
     const scrollTrack = id('scroll');
-    const startMark = 47.65, endMark = 48.68, duration = 9;
+    if (!scrollTrack || !window.__story) return;
+    const startMark = 47.65, endMark = 48.68;
+    let frame, previousTime, running = true, staged = false, manualScroll = false;
+    let elapsed = 0, releaseTime = forming ? null : 0, settleFrames = 0;
+    let mark = startMark, releaseMark = startMark;
+    function expose() {
+      if (releaseTime !== null) return;
+      releaseTime=elapsed;
+      releaseMark=mark;
+    }
     function stop() {
+      if (!running) return;
+      running=false;
       cancelAnimationFrame(frame);
       inputs.abort();
+      document.documentElement.classList.remove('cinematic-flight-staged');
+    }
+    function input(event) {
+      if (forming && (event.type==='wheel' || event.type==='touchmove')) manualScroll=true;
+      if (!forming) stop();
     }
     function follow(time) {
-      if (document.hidden || !window.__three?.hero.figure.state.ready) {
+      const hero=window.__three?.hero;
+      if (actor.failed) {stop();return;}
+      if (document.hidden || !hero?.figure.state.ready) {
         previousTime = undefined;
       } else {
         if (previousTime !== undefined) elapsed += Math.min((time - previousTime) / 1000,.12);
         previousTime = time;
-        const fraction = Math.min(elapsed / duration,1);
-        const ease = fraction*fraction*(3-2*fraction);
-        const mark = startMark+(endMark-startMark)*ease;
+        if (releaseTime === null) {
+          // Slow rail travel holds the boots, helmet and reel in register during
+          // the formation. Even during a slow load this travel has a finite bound.
+          mark = startMark+.068*(1-Math.exp(-elapsed/3.7));
+        } else {
+          const fraction=Math.min((elapsed-releaseTime)/9,1);
+          const ease=fraction*fraction*(3-2*fraction);
+          // The linear term maintains the opening drift through the dissolve.
+          const travel=ease+.14*fraction*(1-fraction)*(1-fraction);
+          mark=releaseMark+(endMark-releaseMark)*travel;
+        }
         window.scrollTo({top:mark/(window.__story.count-1)*(scrollTrack.offsetHeight-innerHeight),behavior:'instant'});
-        if (fraction >= 1) return stop();
+        if (!staged && hero.state.fly>.99 && document.documentElement.classList.contains('flight-pass-shot')) {
+          if (++settleFrames >= 2) {
+            staged=true;
+            document.documentElement.classList.add('cinematic-flight-staged');
+            dispatch('flight-staged');
+          }
+        }
+        if (releaseTime!==null && elapsed-releaseTime>=9 && !forming) return stop();
       }
       frame = requestAnimationFrame(follow);
     }
-    for (const event of ['wheel','touchstart','pointerdown','keydown','pagehide']) {
-      window.addEventListener(event,stop,{capture:true,passive:true,signal:inputs.signal});
+    for (const event of ['wheel','touchstart','touchmove','pointerdown','keydown']) {
+      window.addEventListener(event,input,{capture:true,passive:true,signal:inputs.signal});
     }
+    window.addEventListener('monumental:aperture-expose',expose,{once:true,signal:inputs.signal});
+    window.addEventListener('monumental:aperture-end',({detail})=>{
+      if (manualScroll && detail?.reason==='skipped') stop();
+      else expose();
+    },{once:true,signal:inputs.signal});
+    window.addEventListener('pagehide',event=>{if(!event.persisted)stop();},{signal:inputs.signal});
     document.addEventListener('visibilitychange',()=>{previousTime=undefined;},{signal:inputs.signal});
     window.addEventListener('phase2:error',stop,{signal:inputs.signal});
-    if (scrollTrack) frame = requestAnimationFrame(follow);
+    dispatch('flight-prime',{mark:startMark});
+    frame=requestAnimationFrame(follow);
   },{once:true});
 }
 
@@ -82,7 +134,7 @@ function updateActor(event) {
 }
 function scheduleMood() {
   clearTimeout(moodTimer);
-  if (!actor.visible || performance.now() - lastManual < 8500 || projector.open) return;
+  if (forming || !actor.visible || performance.now() - lastManual < 8500 || projector.open) return;
   const cue = ({4:'wonder',5:'wave',6:'heart'})[chapter];
   if (!cue) return;
   moodTimer = setTimeout(() => {

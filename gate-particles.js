@@ -27,6 +27,11 @@
   const pointer = {targetX: 0, targetY: 0, x: 0, y: 0, power: 0, pressure: 0, impulse: 0};
   let ctx = null, width = 0, height = 0, scale = 1, flatScale = 1;
   let clock = 0, previous = 0, raf = 0, keyboardTimer = 0, removed = false;
+  const params = new URLSearchParams(location.search);
+  const direct = params.get('shot');
+  const stageFromEntrance = !params.has('rec') && !params.has('s') && !/^[1-6]$/.test(params.get('chapter') || '') &&
+    (!direct || direct==='pass');
+  let toolkit, projector, cinematic=false, exposure, importTimer;
 
   function bezier(p, t) {
     const u = 1 - t;
@@ -131,7 +136,8 @@
     if (!pointer.pressure && !pointer.power) {
       pointer.x=pointer.targetX=width*.52; pointer.y=pointer.targetY=height*.45;
     }
-    if (ctx) paint(0); else renderFallback();
+    if (cinematic) exposure?.resize();
+    else if (ctx) paint(0); else renderFallback();
   }
 
   function renderFallback() {
@@ -181,7 +187,7 @@
   }
   function animate(now) {
     raf=0;
-    if (removed || !ctx || document.hidden || motion.matches) return;
+    if (removed || cinematic || !ctx || document.hidden || motion.matches) return;
     // Capping this prelude at 30 fps leaves capacity for the chapter scene to load.
     if (!previous || now-previous>=31) {
       const dt=previous ? Math.min((now-previous)*.001,.08) : 1/30;
@@ -192,6 +198,10 @@
   function sync() {
     if (raf) cancelAnimationFrame(raf);
     raf=0; previous=0;
+    if (cinematic) {
+      if (document.hidden || motion.matches) finishExposure('interrupted');
+      return;
+    }
     if (removed || document.hidden || !ctx) return;
     if (motion.matches) {
       pointer.pressure=pointer.power=pointer.impulse=0; paint(0); return;
@@ -206,10 +216,73 @@
     pointer.x=e.clientX; pointer.y=e.clientY; pointer.impulse=1; pointer.power=Math.max(.6,pointer.power);
   }
   function release() { pointer.pressure=0; }
-  function dispose() {
+  function prepare() {
+    if (!stageFromEntrance || motion.matches || !ctx || removed) return;
+    if (!toolkit) toolkit=import('./runtime/particle-aperture.mjs?v=55470064f1').then(module=>{
+      if (!removed) projector=module.prepareAperture();
+      return module;
+    }).catch(error=>{
+      console.warn('The particle entrance is using its short dissolve.',error);
+      return null;
+    });
+    return toolkit;
+  }
+  function finishExposure(reason='complete') {
+    if (!cinematic) return;
+    cinematic=false;clearTimeout(importTimer);
+    if (exposure) {
+      const active=exposure;exposure=null;active.finish(reason);
+    }
+    gate.hidden=true;gate.removeAttribute('data-aperture');
+    document.documentElement.classList.remove('particle-revealing');
+    gate.style.removeProperty('--aperture-plate');
+    dispose(true);
+    window.dispatchEvent(new CustomEvent('monumental:aperture-end',{detail:{reason}}));
+  }
+  function beginExposure(event) {
+    const button=event.target.closest?.('[data-enter]');
+    if (!button || !gate.contains(button) || !gate.classList.contains('ready') || gate.classList.contains('done') ||
+        !stageFromEntrance || cinematic || removed || !ctx || motion.matches) return;
+    const ready=prepare();
+    if (!ready) return;
+    const grains=[];
+    // Read the exact position currently visible, including the last pointer wake.
+    for (let shade=0;shade<buckets.length;shade++) {
+      for (const g of buckets[shade]) {
+        grains.push({
+          x:(g.x*a+g.y*c+offsetX+movingX[g.index])/width,
+          y:(g.x*b+g.y*d+offsetY+movingY[g.index])/height,
+          lane:g.lane,u:g.index/(spineSamples-1),seed:random(),shade,size:g.size*flatScale
+        });
+      }
+    }
+    cinematic=true; cancelAnimationFrame(raf);raf=0;
+    gate.dataset.aperture='swirl';
+    document.documentElement.classList.add('particle-revealing');
+    window.dispatchEvent(new CustomEvent('monumental:aperture-start'));
+    // Network faults, context loss and blocked animation frames must all
+    // leave the visitor in the ordinary exhibition.
+    importTimer=setTimeout(()=>finishExposure('unavailable'),8500);
+    ready.then(module=>{
+      if (!cinematic) return;
+      if (!module || !projector) return finishExposure('unavailable');
+      try {
+        exposure=module.runAperture({
+          gate,ctx,origins:grains,ink,projector,measure:()=>({width,height}),
+          onExpose:()=>window.dispatchEvent(new CustomEvent('monumental:aperture-expose')),
+          onFinish:finishExposure
+        });
+      } catch (error) {
+        console.warn('The flight will continue with a direct reveal.',error);
+        finishExposure('unavailable');
+      }
+    });
+  }
+  function dispose(immediate=false) {
     if (removed) return;
     removed=true; cancelAnimationFrame(raf); clearTimeout(keyboardTimer);
     state.disconnect(); resize.disconnect(); listeners.abort();
+    projector?.dispose(); projector=null;
     if (gate.classList.contains('done')) {
       const keyboardEntry=gate.contains(document.activeElement) && document.activeElement.matches(':focus-visible');
       gate.inert=true;
@@ -220,18 +293,28 @@
       if (gate.classList.contains('done')) gate.hidden=true;
       canvas.width=canvas.height=1; fallback.replaceChildren();
     };
-    if (motion.matches) free(); else setTimeout(free,780);
+    if (motion.matches || immediate) free(); else setTimeout(free,780);
   }
-  const state=new MutationObserver(() => { if (gate.classList.contains('done')) dispose(); });
+  const state=new MutationObserver(() => {
+    if (gate.classList.contains('done')) {
+      if (cinematic) gate.inert=true;
+      else dispose();
+    } else if(gate.classList.contains('ready')) prepare();
+  });
   const resize=new ResizeObserver(fit);
   state.observe(gate,{attributes:true,attributeFilter:['class']}); resize.observe(gate);
   try { ctx=canvas.getContext('2d',{alpha:true}); } catch {}
-  listen(canvas,'contextlost',event => { event.preventDefault(); ctx=null; sync(); renderFallback(); },false);
+  listen(canvas,'contextlost',event => {
+    event.preventDefault(); ctx=null;
+    if(cinematic){finishExposure('context');return;}
+    sync(); renderFallback();
+  },false);
   listen(canvas,'contextrestored',() => {
     try { ctx=canvas.getContext('2d'); } catch {}
     if (ctx) { fallback.replaceChildren(); fit(); sync(); }
   });
   listen(gate,'pointerdown',touch);
+  gate.addEventListener('click',beginExposure,{capture:true,signal:listeners.signal});
   listen(gate,'pointermove',e => point(e.clientX,e.clientY));
   listen(gate,'pointerleave',release); listen(gate,'pointercancel',release);
   listen(gate,'pointerup',e => { if (e.pointerType!=='mouse') release(); });
@@ -243,7 +326,10 @@
     keyboardTimer=setTimeout(release,850);
   });
   listen(document,'visibilitychange',sync); listen(motion,'change',sync);
-  listen(window,'pagehide',event => { if (event.persisted) { cancelAnimationFrame(raf); raf=0; } else dispose(); });
+  listen(window,'pagehide',event => {
+    if (cinematic) finishExposure('pagehide');
+    else if (event.persisted) { cancelAnimationFrame(raf); raf=0; } else dispose();
+  });
   listen(window,'pageshow',event => { if (event.persisted) { fit(); sync(); } });
   fit(); sync();
 })();

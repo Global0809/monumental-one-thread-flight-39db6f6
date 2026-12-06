@@ -85,7 +85,8 @@ export function screeningAudioBus(context,output) {
 // Keep the existing curve, bank and landmarks, with working distance around the film magazine.
 let baseScreenX=0,baseScreenY=0;
 const panel=document.getElementById('splicer-controls');
-const guidedPass=new URLSearchParams(location.search).get('shot')==='pass';
+let guidedPass=new URLSearchParams(location.search).get('shot')==='pass';
+window.addEventListener('monumental:flight-prime',()=>{guidedPass=true;},{once:true});
 let passRig=null;
 let passComposed=false;
 function frameGuidedPass(T,eye,look,mark,camera,scene) {
